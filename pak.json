@@ -1,0 +1,13 @@
+{
+  "name": "RetroSend",
+  "version": "v0.1.0",
+  "type": "TOOL",
+  "description": "A LocalSend Client for your retro doo-dad!",
+  "author": "Brandon T. Kowalski",
+  "repo_url": "https://github.com/BrandonKowalski/retrosend",
+  "release_filename": "RetroSend.pak.zip",
+  "platforms": [
+    "tg5040",
+    "tg5050"
+  ]
+}

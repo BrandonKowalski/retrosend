@@ -1,0 +1,154 @@
+version: '3'
+
+vars:
+  BINARY: retrosend
+  BUILD_DIR: build
+  IMAGE_NAME: retrosend-build
+  CONTAINER_NAME: retrosend-extract
+  LABEL: app.retrosend.build=true
+  NO_CACHE: ""
+
+tasks:
+  build:
+    desc: Build for current platform
+    cmds:
+      - go build -ldflags "-s -w" -o {{.BINARY}} ./app
+
+  build-docker:
+    desc: Build for ARM64 using Docker
+    cmds:
+      - rm -rf build
+      - docker buildx build {{.NO_CACHE}} --platform=linux/arm64 --build-arg GITHUB_ACTIONS=false --label {{.LABEL}} -t {{.IMAGE_NAME}} -f Dockerfile .
+    silent: true
+
+  build-local:
+    desc: Build for ARM64 using local gabagool workspace
+    cmds:
+      - rm -rf build
+      - cd .. && docker buildx build {{.NO_CACHE}} --platform=linux/arm64 --build-arg USE_LOCAL_GABAGOOL=true --build-arg GITHUB_ACTIONS=false --label {{.LABEL}} -f retrosend/Dockerfile -t {{.IMAGE_NAME}} .
+    silent: true
+
+  extract:
+    desc: Extract binary and libraries from Docker image
+    cmds:
+      - mkdir -p build/lib
+      - docker rm {{.CONTAINER_NAME}} 2>/dev/null || true
+      - docker create --name {{.CONTAINER_NAME}} --label {{.LABEL}} {{.IMAGE_NAME}}
+      - docker cp {{.CONTAINER_NAME}}:/build/retrosend build/retrosend
+      - docker cp {{.CONTAINER_NAME}}:/usr/lib/aarch64-linux-gnu/libSDL2_gfx-1.0.so.0.0.2 build/lib/libSDL2_gfx-1.0.so.0
+      - docker rm {{.CONTAINER_NAME}}
+    silent: true
+
+  package:
+    desc: Package for all platforms
+    deps: [ package-next, package-muos, package-knulli, package-spruce, package-rocknix ]
+    silent: true
+
+  package-next:
+    desc: Package for NextUI
+    cmds:
+      - rm -rf build/RetroSend.pak
+      - mkdir -p build/RetroSend.pak/lib
+      - cp build/retrosend scripts/NextUI/launch.sh build/RetroSend.pak
+      - cp -R build/lib/* build/RetroSend.pak/lib/
+    silent: true
+
+  package-muos:
+    desc: Package for muOS
+    cmds:
+      - rm -rf build/muOS build/RetroSend.muxapp
+      - mkdir -p build/muOS/RetroSend/lib
+      - cp build/retrosend scripts/muOS/mux_launch.sh build/muOS/RetroSend
+      - cp -R build/lib/* build/muOS/RetroSend/lib/
+      - cp -R scripts/muOS/resources build/muOS/RetroSend/ 2>/dev/null || true
+      - cd build/muOS && zip -r ../RetroSend.muxapp RetroSend
+    silent: true
+
+  package-knulli:
+    desc: Package for Knulli
+    cmds:
+      - rm -rf build/Knulli
+      - mkdir -p build/Knulli/RetroSend/lib
+      - cp build/retrosend scripts/Knulli/RetroSend.sh build/Knulli/RetroSend
+      - cp -R build/lib/* build/Knulli/RetroSend/lib/
+    silent: true
+
+  package-spruce:
+    desc: Package for Spruce
+    cmds:
+      - rm -rf build/Spruce
+      - mkdir -p build/Spruce/RetroSend/retrosend/lib
+      - cp scripts/Spruce/launch.sh build/Spruce/RetroSend
+      - cp build/retrosend build/Spruce/RetroSend/retrosend
+      - cp -R build/lib/* build/Spruce/RetroSend/retrosend/lib/
+    silent: true
+
+  package-rocknix:
+    desc: Package for ROCKNIX
+    cmds:
+      - rm -rf build/ROCKNIX
+      - mkdir -p build/ROCKNIX/RetroSend/lib
+      - cp scripts/ROCKNIX/RetroSend.sh build/ROCKNIX/
+      - cp build/retrosend build/ROCKNIX/RetroSend/
+      - cp -R build/lib/* build/ROCKNIX/RetroSend/lib/
+    silent: true
+
+  all:
+    desc: Build and package for all platforms
+    cmds:
+      - task: build-docker
+      - task: extract
+      - task: package
+      - task: docker-clean
+    silent: true
+
+  all-local:
+    desc: Build (with local gabagool) and package for all platforms
+    cmds:
+      - task: build-local
+      - task: extract
+      - task: package
+      - task: docker-clean
+    silent: true
+
+  run:
+    desc: Build and run the application
+    cmds:
+      - task: build
+      - ./{{.BINARY}}
+
+  clean:
+    desc: Clean build artifacts
+    cmds:
+      - go clean
+      - rm -f {{.BINARY}}
+      - rm -rf {{.BUILD_DIR}}
+
+  docker-clean:
+    desc: Remove retrosend Docker containers and images
+    cmds:
+      - docker rm $(docker ps -aq --filter "label={{.LABEL}}") 2>/dev/null || true
+      - docker rmi $(docker images -q --filter "label={{.LABEL}}") 2>/dev/null || true
+      - docker builder prune -f --filter "label={{.LABEL}}" 2>/dev/null || true
+    silent: true
+
+  clean-all:
+    desc: Remove build artifacts and Docker images
+    deps: [ clean, docker-clean ]
+    silent: true
+
+  deps:
+    desc: Download and tidy dependencies
+    cmds:
+      - go mod download
+      - go mod tidy
+
+  fmt:
+    desc: Format code
+    cmds:
+      - go fmt ./...
+
+  lint:
+    desc: Run linter
+    cmds:
+      - golangci-lint run
