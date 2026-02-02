@@ -31,7 +31,6 @@ func GetCFW() CFW {
 	}
 }
 
-// GetStartDirectory returns the directory where file browsing should start.
 func GetStartDirectory() string {
 	basePath := getBasePath()
 
